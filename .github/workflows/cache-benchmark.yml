@@ -1,6 +1,7 @@
 # Benchmark for monorepo-cache (https://github.com/SonsoriIssah/monorepo-cache).
 # Same setup and build command as typescript-eslint's own CI (.github/workflows/ci.yml).
 # Run with remote-cache=false for the baseline, then remote-cache=true.
+# tasks=full also runs the type-checks and unit tests from typescript-eslint's CI.
 
 name: cache-benchmark
 
@@ -11,6 +12,11 @@ on:
         description: Use the monorepo-cache server
         type: boolean
         default: true
+      tasks:
+        description: "build: the build only; full: also type-check and run the unit tests"
+        type: choice
+        options: [build, full]
+        default: build
 
 env:
   # Nx Cloud is off in every run, so the baseline can't get hits from it.
@@ -19,6 +25,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       id-token: write # GitHub OIDC login to the cache: no stored secrets
@@ -39,7 +46,14 @@ jobs:
           turbo: 'false'
 
       - name: Build
+        if: ${{ inputs.tasks == 'build' }}
         run: pnpm exec nx run-many --target=build --parallel --exclude=website --exclude=website-eslint
+
+      # The build, typecheck and unit-test targets from typescript-eslint's CI, in one job.
+      # Integration tests are left out: upstream runs them separately, not through the cache.
+      - name: Build, typecheck and test
+        if: ${{ inputs.tasks == 'full' }}
+        run: pnpm exec nx run-many -t build typecheck test --parallel --exclude=website,website-eslint,integration-tests
 
       - name: Cache stats
         if: ${{ always() && steps.cache.outputs.connected == 'true' }}
