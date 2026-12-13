@@ -1,0 +1,48 @@
+# Benchmark for monorepo-cache (https://github.com/SonsoriIssah/monorepo-cache).
+# Same setup and build command as typescript-eslint's own CI (.github/workflows/ci.yml).
+# Run with remote-cache=false for the baseline, then remote-cache=true.
+
+name: cache-benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      remote-cache:
+        description: Use the monorepo-cache server
+        type: boolean
+        default: true
+
+env:
+  # Nx Cloud is off in every run, so the baseline can't get hits from it.
+  NX_NO_CLOUD: 'true'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC login to the cache: no stored secrets
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/prepare-install
+        with:
+          node-version: 24
+
+      - name: Connect to monorepo-cache
+        id: cache
+        if: ${{ inputs.remote-cache }}
+        uses: SonsoriIssah/monorepo-cache/action@main
+        with:
+          server-url: ${{ vars.MONOREPO_CACHE_URL }}
+          audience: monorepo-cache
+          turbo: 'false'
+
+      - name: Build
+        run: pnpm exec nx run-many --target=build --parallel --exclude=website --exclude=website-eslint
+
+      - name: Cache stats
+        if: ${{ always() && steps.cache.outputs.connected == 'true' }}
+        run: |
+          curl -sS --max-time 15 -H "Authorization: Bearer ${NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN}" \
+            "${NX_SELF_HOSTED_REMOTE_CACHE_SERVER}/api/stats" || true
